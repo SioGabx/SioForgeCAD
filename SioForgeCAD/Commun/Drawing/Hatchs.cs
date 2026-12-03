@@ -205,4 +205,3 @@ namespace SioForgeCAD.Commun.Drawing
         }
     }
 }
-}
