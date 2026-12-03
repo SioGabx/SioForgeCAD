@@ -75,11 +75,7 @@ namespace SioForgeCAD.Functions
                     {
                         //Apply the hatch inside
                         ExistingBoundaryStyle.CopyPropertiesTo(item.Boundary);
-                        var Hatch = Hatchs.ApplyHatchV2(item.Boundary, item.Holes.Cast<Curve>(), FirstHachure);
-                        if (Hatch != null)
-                        {
-                            Hatch.Origin = FirstHachure.Origin;
-                        }
+                        Hatchs.ApplyHatchV2(item.Boundary, item.Holes.Cast<Curve>(), FirstHachure);
                     }
                     //Delete old
                     DeleteOldHatch(FirstHachure);

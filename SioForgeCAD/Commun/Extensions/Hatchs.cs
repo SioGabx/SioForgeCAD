@@ -283,6 +283,5 @@ namespace SioForgeCAD.Commun.Extensions
             }
             return (null, ObjectId.Null);
         }
-
     }
 }
