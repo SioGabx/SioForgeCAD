@@ -102,10 +102,16 @@ namespace SioForgeCAD.Functions
             // Lignes 2+ : Données extraites
             for (int i = 0; i < rows.Count; i++)
             {
+
                 int rowIndex = i + 2;
                 var item = rows[i];
 
-                table.Cells[rowIndex, 0].TextString = item.CompleteName;
+                if (item.Quantity == "0")
+                {
+                    continue;
+                }
+
+                table.Cells[rowIndex, 0].TextString = item.CompleteName + (item.Unit.ToUpper().Trim() != "U" ? " (" + item.Unit.Trim() + ")" : "");
                 table.Cells[rowIndex, 0].Alignment = CellAlignment.MiddleLeft;
                 table.Cells[rowIndex, 0].DataType = new DataTypeParameter(DataType.String, UnitType.Unitless);
 
