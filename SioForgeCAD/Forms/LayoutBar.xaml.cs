@@ -1398,6 +1398,9 @@ namespace SioForgeCAD.Forms
                 if (!isCtrl && !isShift)
                 {
                     OverflowToggle.IsChecked = false;
+                }else  if (isCtrl || isShift)
+                {
+                    OverflowToggle.IsChecked = true;
                 }
             }
         }

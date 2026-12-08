@@ -374,6 +374,10 @@ namespace SioForgeCAD
         [CommandMethod("SIOFORGECAD", "VEGBLOCEXTRACT", CommandFlags.Redraw)]
         public static void VEGBLOCEXTRACT() => Functions.VEGBLOCEXTRACT.Extract();
 
+        // Paste VEGBLOCEXTRACT data into a table.
+        [CommandMethod("SIOFORGECAD", "VEGBLOCEXTRACTTOARRAY", CommandFlags.Modal)]
+        public static void VEGBLOCEXTRACTTOARRAY() => Functions.VEGBLOCEXTRACTTOARRAY.Paste();
+
         // Exports vegetation blocks to SVG format for Illustrator.
         [CommandMethod("SIOFORGECAD", "VEGBLOCEXPORTTOILLUSTRATOR", CommandFlags.Redraw)]
         public static void VEGBLOCEXPORTTOILLUSTRATOR() => Functions.VEGBLOCEXPORTTOILLUSTRATOR.ExportToSvg();
