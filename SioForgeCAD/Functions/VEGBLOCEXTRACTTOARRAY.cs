@@ -75,6 +75,8 @@ namespace SioForgeCAD.Functions
         private static Table GetTables(List<VegRow> rows)
         {
             var db = Generic.GetDatabase();
+            var filteredRows = rows.Where(r => r.Quantity != "0").ToList();
+
             Table table = new Table
             {
                 TableStyle = db.Tablestyle,
@@ -82,7 +84,7 @@ namespace SioForgeCAD.Functions
             };
 
             // 1 ligne de titre + 1 ligne d'en-tête + lignes de données
-            int numRows = rows.Count + 2;
+            int numRows = filteredRows.Count + 2;
             int numCols = 2;
             table.SetSize(numRows, numCols);
             table.UniformizeStyle(.25);
@@ -100,16 +102,11 @@ namespace SioForgeCAD.Functions
             }
 
             // Lignes 2+ : Données extraites
-            for (int i = 0; i < rows.Count; i++)
+            for (int i = 0; i < filteredRows.Count; i++)
             {
 
                 int rowIndex = i + 2;
-                var item = rows[i];
-
-                if (item.Quantity == "0")
-                {
-                    continue;
-                }
+                var item = filteredRows[i];
 
                 table.Cells[rowIndex, 0].TextString = item.CompleteName + (item.Unit.ToUpper().Trim() != "U" ? " (" + item.Unit.Trim() + ")" : "");
                 table.Cells[rowIndex, 0].Alignment = CellAlignment.MiddleLeft;
