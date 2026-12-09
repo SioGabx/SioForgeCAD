@@ -47,6 +47,7 @@ namespace SioForgeCAD.Functions
                 {
                     try
                     {
+                        if (string.IsNullOrWhiteSpace(transformed)) { return original; }
                         return SymbolUtilityServices.RepairSymbolName(transformed, false);
                     }
                     catch

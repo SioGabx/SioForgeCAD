@@ -203,6 +203,8 @@ namespace SioForgeCAD.Forms
             dataGridView1.Controls.Add(headerCheckBox);
             dataGridView1.CellValueChanged += DataGridView1_CellValueChanged;
             dataGridView1.CurrentCellDirtyStateChanged += DataGridView1_CurrentCellDirtyStateChanged;
+            dataGridView1.CellFormatting += DataGridView1_CellFormatting;
+
         }
 
         /// <summary>
@@ -223,9 +225,19 @@ namespace SioForgeCAD.Forms
 
                 foreach (var item in _items)
                 {
+                    // Si la case est décochée, on conserve le nom original et on passe au suivant
+                    if (!item.Include)
+                    {
+                        item.Renamed = item.Original;
+                        totalIndex++;
+                        continue;
+                    }
+
                     if (string.IsNullOrEmpty(searchText))
                     {
                         item.Renamed = item.Original;
+                        totalIndex++;
+                        includedIndex++;
                         continue;
                     }
 
@@ -234,13 +246,11 @@ namespace SioForgeCAD.Forms
                         string pattern = useRegex ? searchText : Regex.Escape(searchText);
                         RegexOptions options = useRegex ? RegexOptions.None : RegexOptions.IgnoreCase;
 
-                        // Capture des index courants pour la lambda
                         int currentTotalIdx = totalIndex;
                         int currentIncIdx = includedIndex;
 
                         string newItemName = Regex.Replace(item.Original, pattern, match =>
                         {
-                            // Évite le double remplacement causé par .* ou * en fin de chaîne
                             if (match.Length == 0 && match.Index == item.Original.Length && item.Original.Length > 0)
                             {
                                 return string.Empty;
@@ -255,15 +265,11 @@ namespace SioForgeCAD.Forms
                     }
                     catch
                     {
-                        // Regex invalide en cours de frappe
                         item.Renamed = item.Original;
                     }
 
                     totalIndex++;
-                    if (item.Include)
-                    {
-                        includedIndex++;
-                    }
+                    includedIndex++; // Ici item.Include est forcément true
                 }
             }
             finally
@@ -368,37 +374,86 @@ namespace SioForgeCAD.Forms
             }
             return column;
         }
+        private void DataGridView1_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.RowIndex >= 0 && e.RowIndex < _items.Count)
+            {
+                var item = _items[e.RowIndex];
+
+                if (!item.Include)
+                {
+                    e.CellStyle.ForeColor = Color.LightGray;
+                    e.CellStyle.SelectionForeColor = Color.Gray; // Visible même si la ligne est sélectionnée
+                }
+                else
+                {
+                    // Colonne "Original" en gris, colonne "Nouveau nom" en noir
+                    bool isOriginalCol = e.ColumnIndex == 1;
+                    e.CellStyle.ForeColor = isOriginalCol ? Color.Gray : Color.Black;
+                    e.CellStyle.SelectionForeColor = isOriginalCol ? Color.DimGray : Color.Black;
+                }
+            }
+        }
+
+        private bool _isUpdatingSelection = false;
 
         #region Events Grid
 
-
         private void HeaderCheckBox_CheckedChanged(object sender, EventArgs e)
         {
-            foreach (var item in _items)
+            if (_isUpdatingSelection) return;
+            _isUpdatingSelection = true;
+
+            try
             {
-                item.Include = headerCheckBox.Checked;
+                _bindingSource.RaiseListChangedEvents = false;
+                foreach (var item in _items)
+                {
+                    item.Include = headerCheckBox.Checked;
+                }
+                _bindingSource.RaiseListChangedEvents = true;
+            }
+            finally
+            {
+                _isUpdatingSelection = false;
             }
 
-            dataGridView1.Refresh();
+            ApplyRenameLogic(); // Recalcule et rafraîchit la grille
         }
 
         private void DataGridView1_CellValueChanged(object sender, DataGridViewCellEventArgs e)
         {
+            if (_isUpdatingSelection) return;
+
             if (e.RowIndex >= 0 && dataGridView1.Columns[e.ColumnIndex].Name == nameof(RenameItem.Include))
             {
-                Debug.WriteLine(dataGridView1.SelectedRows.Count);
-                bool newValue = _items[e.RowIndex].Include;
-                foreach (DataGridViewRow Row in dataGridView1.SelectedRows)
+                _isUpdatingSelection = true;
+                try
                 {
-                    var item = (RenameItem)Row.DataBoundItem;
-                    item.Include = newValue;
+                    _bindingSource.RaiseListChangedEvents = false;
+                    bool newValue = _items[e.RowIndex].Include;
+
+                    foreach (DataGridViewRow row in dataGridView1.SelectedRows)
+                    {
+                        if (row.DataBoundItem is RenameItem item)
+                        {
+                            item.Include = newValue;
+                        }
+                    }
+
+                    if (Control.ModifierKeys.HasFlag(Keys.Control) || Control.ModifierKeys.HasFlag(Keys.Shift))
+                    {
+                        dataGridView1.Rows[e.RowIndex].Selected = true;
+                    }
+                    _bindingSource.RaiseListChangedEvents = true;
+                }
+                finally
+                {
+                    _isUpdatingSelection = false;
                 }
 
-                if (Control.ModifierKeys.HasFlag(Keys.Control) || Control.ModifierKeys.HasFlag(Keys.Shift))
-                {
-                    dataGridView1.Rows[e.RowIndex].Selected = true;
-                }
                 UpdateHeaderCheckBoxState();
+                ApplyRenameLogic(); // Recalcule immédiatement les noms et index
             }
         }
 
@@ -413,9 +468,11 @@ namespace SioForgeCAD.Forms
         private void UpdateHeaderCheckBoxState()
         {
             headerCheckBox.CheckedChanged -= HeaderCheckBox_CheckedChanged;
-            headerCheckBox.Checked = _items.All(x => x.Include);
+            headerCheckBox.Checked = _items.Count > 0 && _items.All(x => x.Include);
             headerCheckBox.CheckedChanged += HeaderCheckBox_CheckedChanged;
         }
+
+      
         #endregion
 
         // Bouton Valider final
@@ -463,35 +520,37 @@ namespace SioForgeCAD.Forms
             }
         }
 
-        private void SelectToolStripMenuItem_Click(object sender, EventArgs e)
+        private void SetSelectedItemsIncludeState(bool includeState)
         {
-            if (dataGridView1.SelectedRows.Count > 0)
+            if (dataGridView1.SelectedRows.Count == 0) return;
+
+            _isUpdatingSelection = true;
+            try
             {
+                _bindingSource.RaiseListChangedEvents = false;
                 foreach (DataGridViewRow row in dataGridView1.SelectedRows)
                 {
                     if (row.DataBoundItem is RenameItem item)
                     {
-                        item.Include = true;
+                        item.Include = includeState;
                     }
                 }
-                UpdateHeaderCheckBoxState();
+                _bindingSource.RaiseListChangedEvents = true;
             }
+            finally
+            {
+                _isUpdatingSelection = false;
+            }
+
+            UpdateHeaderCheckBoxState();
+            ApplyRenameLogic();
         }
 
+        private void SelectToolStripMenuItem_Click(object sender, EventArgs e)
+            => SetSelectedItemsIncludeState(true);
+
         private void DeselectToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            if (dataGridView1.SelectedRows.Count > 0)
-            {
-                foreach (DataGridViewRow row in dataGridView1.SelectedRows)
-                {
-                    if (row.DataBoundItem is RenameItem item)
-                    {
-                        item.Include = false;
-                    }
-                }
-                UpdateHeaderCheckBoxState();
-            }
-        }
+            => SetSelectedItemsIncludeState(false);
 
         #endregion
         private static void InsertTextIntoTextBox(TextBox textBox, string textToInsert)

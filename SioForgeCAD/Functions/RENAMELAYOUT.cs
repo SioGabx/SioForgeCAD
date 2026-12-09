@@ -41,10 +41,11 @@ namespace SioForgeCAD.Functions
         {
             Editor ed = Generic.GetEditor();
             Database db = Generic.GetDatabase();
-            using (var renameForm = new RenameDialog(layoutNames, (_, transformed) =>
+            using (var renameForm = new RenameDialog(layoutNames, (original, transformed) =>
             {
                 try
                 {
+                    if (string.IsNullOrWhiteSpace(transformed)) { return original; }
                     return SymbolUtilityServices.RepairSymbolName(transformed, false);
                 }
                 catch

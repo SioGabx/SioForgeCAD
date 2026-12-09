@@ -833,10 +833,11 @@ namespace SioForgeCAD.Forms
             // --- CAS 2 : Plusieurs éléments sélectionnés (RenameDialog) ---
             else
             {
-                using (var renameForm = new RenameDialog(oldNames, (_, transformed) =>
+                using (var renameForm = new RenameDialog(oldNames, (original, transformed) =>
                 {
                     try
                     {
+                        if (string.IsNullOrWhiteSpace(transformed)) { return original; }
                         return SymbolUtilityServices.RepairSymbolName(transformed, false);
                     }
                     catch
