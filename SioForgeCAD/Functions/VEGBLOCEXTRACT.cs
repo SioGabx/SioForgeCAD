@@ -10,7 +10,7 @@ namespace SioForgeCAD.Functions
 {
     public static class VEGBLOCEXTRACT
     {
-        private class VegInstance
+        public class VegInstance
         {
             public double Quantity;
             public string CompleteName;
@@ -31,105 +31,120 @@ namespace SioForgeCAD.Functions
             var ed = Generic.GetEditor();
             var db = Generic.GetDatabase();
 
+            var SelectionVegPSR = ed.GetSelectionRedraw("Selectionnez les végétaux à extraire", false, false, GetVegSelectionFilter());
+            if (SelectionVegPSR.Status != PromptStatus.OK) { return; }
+
+            Generic.WriteMessage("Extraction en cours... Veuillez patienter...");
+            System.Windows.Forms.Application.DoEvents();
+
+            ObjectId[] SelectedObjIds = SelectionVegPSR.Value.GetObjectIds();
+
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                var result = ParseSelection(SelectedObjIds);
+                var clipboardText = string.Join("\n", result.vegInstances
+
+                     .Select(v => $"\"{v.Type}\"\t\"{v.CompleteName}\"\t{v.Quantity:0.##}\t\" {v.Unit}\"")
+                 );
+
+                Generic.WriteMessage($"Les métrés sélectionnés ont été copiés dans le presse-papiers.\nNombre d'espèces : {result.vegInstances.Count(inst => inst.Quantity > 0)} / {result.vegInstances.Count()}");
+                Clipboard.SetText(clipboardText);
+                ed.SetImpliedSelection(result.extractedObjIds.ToArray());
+                tr.Commit();
+            }
+        }
+
+        public static SelectionFilter GetVegSelectionFilter()
+        {
             // Prise en compte des blocs (INSERT) et des hachures (HATCH)
-            SelectionFilter vegSelectionFilter = new SelectionFilter(new[]
+            return new SelectionFilter(new[]
             {
                 new TypedValue((int)DxfCode.Operator, "<OR"),
                 new TypedValue((int)DxfCode.Start, "INSERT"),
                 new TypedValue((int)DxfCode.Start, "HATCH"),
                 new TypedValue((int)DxfCode.Operator, "OR>")
             });
+        }
 
-            var SelectionVegPSR = ed.GetSelectionRedraw(null, false, false, vegSelectionFilter);
-            PromptSelectionResult AllVegBSR = ed.SelectAll(vegSelectionFilter);
+        public static (List<VegInstance> vegInstances, HashSet<ObjectId> extractedObjIds) ParseSelection(ObjectId[] SelectedObjIds)
+        {
+            var ed = Generic.GetEditor();
 
-            if (SelectionVegPSR.Status != PromptStatus.OK || AllVegBSR.Status != PromptStatus.OK) { return; }
+            List<VegInstance> vegInstances = new List<VegInstance>();
+            HashSet<ObjectId> extractedObjIds = new HashSet<ObjectId>();
 
-            Generic.WriteMessage("Extraction en cours... Veuillez patienter...");
-            System.Windows.Forms.Application.DoEvents();
+            PromptSelectionResult AllVegBSR = ed.SelectAll(GetVegSelectionFilter());
+            if (AllVegBSR.Status != PromptStatus.OK) { return (vegInstances, extractedObjIds); }
 
-            List<VegInstance> VegInstanceList = new List<VegInstance>();
-            HashSet<ObjectId> ExtractedObjIds = new HashSet<ObjectId>();
-
-            ObjectId[] SelectedObjIds = SelectionVegPSR.Value.GetObjectIds();
-
-            using (Transaction tr = db.TransactionManager.StartTransaction())
+            foreach (SelectedObject allObj in AllVegBSR.Value)
             {
-                foreach (SelectedObject allObj in AllVegBSR.Value)
+                if (allObj?.ObjectId == null) continue;
+
+                Entity allEntity = allObj.ObjectId.GetDBObject(OpenMode.ForRead) as Entity;
+                if (allEntity == null) continue;
+
+                string unit = string.Empty;
+                double qtyToAdd = 0;
+                Dictionary<VEGBLOC.DataStore, string> infos = null;
+
+                if (allEntity is BlockReference allBlocBlkRef)
                 {
-                    if (allObj?.ObjectId == null) continue;
-
-                    Entity allEntity = tr.GetObject(allObj.ObjectId, OpenMode.ForRead) as Entity;
-                    if (allEntity == null) continue;
-
-                    string unit = string.Empty;
-                    double qtyToAdd = 0;
-                    Dictionary<VEGBLOC.DataStore, string> infos = null;
-
-                    if (allEntity is BlockReference allBlocBlkRef)
-                    {
-                        if (allBlocBlkRef.IsXref())
-                        {
-                            continue;
-                        }
-
-                        unit = " u";
-                        qtyToAdd = 1;
-                        infos = VEGBLOC.GetDataStore(allBlocBlkRef);
-                    }
-                    else if (allEntity is Hatch hatch)
-                    {
-                        // Vérification du préfixe du calque
-                        if (string.IsNullOrEmpty(hatch.Layer) || !hatch.Layer.StartsWith(Settings.PrefixVegblocLayer, System.StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-                        unit = " m²";
-                        qtyToAdd = hatch.TryGetArea();
-                        infos = VEGBLOC.GetDataStoreFromLayerName(hatch.Layer);
-                    }
-                    else
+                    if (allBlocBlkRef.IsXref())
                     {
                         continue;
                     }
 
-                    if (infos == null) continue;
-
-                    string name = infos[VEGBLOC.DataStore.CompleteName];
-                    string type = infos[VEGBLOC.DataStore.Type]?.ToUpper() ?? "UNKNOWN";
-
-                    var instance = VegInstanceList.FirstOrDefault(inst => inst.CompleteName == name && inst.Type == type && inst.Unit == unit);
-                    if (instance == null)
+                    unit = "u";
+                    qtyToAdd = 1;
+                    infos = VEGBLOC.GetDataStore(allBlocBlkRef);
+                }
+                else if (allEntity is Hatch hatch)
+                {
+                    // Vérification du préfixe du calque
+                    if (string.IsNullOrEmpty(hatch.Layer) || !hatch.Layer.StartsWith(Settings.PrefixVegblocLayer, System.StringComparison.OrdinalIgnoreCase))
                     {
-                        instance = new VegInstance(name, type, unit);
-                        VegInstanceList.Add(instance);
+                        continue;
                     }
-
-                    if (SelectedObjIds.Contains(allObj.ObjectId))
-                    {
-                        ExtractedObjIds.Add(allObj.ObjectId);
-                        instance.Quantity += qtyToAdd;
-                    }
+                    unit = "m²";
+                    qtyToAdd = hatch.TryGetArea();
+                    infos = VEGBLOC.GetDataStoreFromLayerName(hatch.Layer);
+                }
+                else
+                {
+                    continue;
                 }
 
-               var clipboardText = string.Join("\n", VegInstanceList
-                    .OrderBy(c =>
-                    {
-                        if (System.Enum.TryParse(VEGBLOC.GetVegblocType(c.Type), true, out VEGBLOC.VegblocTypes vegEnum))
-                        {
-                            return (int)vegEnum;
-                        }
-                        return int.MaxValue;
-                    })
-                    .ThenBy(c => c.CompleteName)
-                    .Select(v => $"\"{v.Type}\"\t\"{v.CompleteName}\"\t{v.Quantity:0.##}\t\"{v.Unit}\"")
-                );
+                if (infos == null) continue;
 
-                Generic.WriteMessage($"Les métrés sélectionnés ont été copiés dans le presse-papiers.\nNombre d'espèces : {VegInstanceList.Count(inst => inst.Quantity > 0)} / {VegInstanceList.Count}");
-                Clipboard.SetText(clipboardText);
-                ed.SetImpliedSelection(ExtractedObjIds.ToArray());
-                tr.Commit();
+                string name = infos[VEGBLOC.DataStore.CompleteName];
+                string type = infos[VEGBLOC.DataStore.Type]?.ToUpper() ?? "UNKNOWN";
+
+                var instance = vegInstances.FirstOrDefault(inst => inst.CompleteName == name && inst.Type == type && inst.Unit == unit);
+                if (instance == null)
+                {
+                    instance = new VegInstance(name, type, unit);
+                    vegInstances.Add(instance);
+                }
+
+                if (SelectedObjIds.Contains(allObj.ObjectId))
+                {
+                    extractedObjIds.Add(allObj.ObjectId);
+                    instance.Quantity += qtyToAdd;
+                }
             }
+
+            var orderedVegInstances = 
+                vegInstances.OrderBy(c =>
+                {
+                    if (System.Enum.TryParse(VEGBLOC.GetVegblocType(c.Type), true, out VEGBLOC.VegblocTypes vegEnum))
+                    {
+                        return (int)vegEnum;
+                    }
+                    return int.MaxValue;
+                }).ThenBy(c => c.CompleteName).ToList();
+
+
+            return (orderedVegInstances, extractedObjIds);
         }
     }
 }

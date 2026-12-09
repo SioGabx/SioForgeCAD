@@ -46,27 +46,101 @@ namespace SioForgeCAD.Forms
                 set { renamed = value; NotifyPropertyChanged(); }
             }
         }
-
+        private BindingSource _bindingSource;
         private readonly BindingList<RenameItem> _items = new BindingList<RenameItem>();
         private readonly Func<string, string, string> _transformationLogic;
 
         public RenameDialog(List<string> filesToRename, Func<string, string, string> transformationLogic)
         {
             InitializeComponent();
+            InitializeHelperMenus();
             SetupDataGridView();
             // Initialisation des données
             foreach (var file in filesToRename)
             {
                 _items.Add(new RenameItem(file));
             }
-
-            dataGridView1.DataSource = new BindingSource(_items, null);
+            _bindingSource = new BindingSource(_items, null);
+            dataGridView1.DataSource = _bindingSource;
 
             // Liaison des événements de recherche (Assume que tu as ces noms de controls)
             txtSearch.TextChanged += (s, e) => ApplyRenameLogic();
             txtReplace.TextChanged += (s, e) => ApplyRenameLogic();
             chkUseRegex.CheckedChanged += (s, e) => ApplyRenameLogic();
             _transformationLogic = transformationLogic;
+        }
+
+        private void InitializeHelperMenus()
+        {
+            // --- 1. MENU REGEX (pour txtSearch) ---
+            var regexPresets = new (string Label, string Token)[]
+            {
+        ("Tout le nom  (.+)", ".+"),
+        ("Début du texte  (^)", "^"),
+        ("Fin du texte  ($)", "$"),
+        ("Capturer un groupe  (...)", "(.*)"),
+        ("Uniquement des chiffres  (\\d+)", "\\d+"),
+        ("Uniquement des lettres  ([a-zA-Z]+)", "[a-zA-Z]+"),
+        ("Caractères alphanumériques  (\\w+)", "\\w+"),
+        ("Espaces / séparateurs  ([\\s_-]+)", "[\\s_-]+"),
+        ("Tout avant le dernier tiret/underscore  (.*)[_-]", "(.*)[_-]"),
+        ("Tout après le dernier tiret/underscore  [_-](.*)$", "[_-](.*)$"),
+        ("Numéro en fin de nom  (\\d+)$", "(\\d+)$"),
+        ("Texte entre parenthèses  \\((.*?)\\)", "\\((.*?)\\)")
+            };
+
+            foreach (var item in regexPresets)
+            {
+                var menuItem = new ToolStripMenuItem(item.Label);
+                menuItem.Click += (s, e) =>
+                {
+                    chkUseRegex.Checked = true;
+                    InsertTextIntoTextBox(txtSearch, item.Token);
+                };
+                menuRegexHelper.Items.Add(menuItem);
+            }
+
+            // --- 2. MENU VARIABLES (pour txtReplace) ---
+            var varPresets = new (string Label, string Token)[]
+            {
+        ("Groupe capturé 1  {$1}", "{$1}"),
+        ("Groupe capturé 2  {$2}", "{$2}"),
+        ("Texte recherché complet  {$0}", "{$0}"),
+        ("Nom original complet  {orig}", "{orig}"),
+        ("-", null), // Séparateur
+        ("Numéro séquentiel  {index}", "{index}"),
+        ("Numéro sur 3 chiffres  {index:000}", "{index:000}"),
+        ("Numéro (lignes cochées)  {index_inc:00}", "{index_inc:00}"),
+        ("Lettre séquentielle  {ALPHA}", "{ALPHA}"),
+        ("Total d'éléments  {count}", "{count}"),
+        ("-", null), // Séparateur
+        ("Date du jour  {date}", "{date}"),
+        ("Date compacte  {date:yyyyMMdd}", "{date:yyyyMMdd}"),
+        ("Heure actuelle  {time}", "{time}"),
+        ("Utilisateur Windows  {user}", "{user}"),
+        ("Identifiant court  {guid}", "{guid}"),
+        ("-", null), // Séparateur
+        ("Groupe 1 en MAJUSCULES  {$1:upper}", "{$1:upper}"),
+        ("Groupe 1 en minuscules  {$1:lower}", "{$1:lower}"),
+        ("Original en MAJUSCULES  {orig:upper}", "{orig:upper}"),
+        ("Original en minuscules  {orig:lower}", "{orig:lower}")
+            };
+
+            foreach (var item in varPresets)
+            {
+                if (item.Label == "-")
+                {
+                    menuVarHelper.Items.Add(new ToolStripSeparator());
+                    continue;
+                }
+
+                var menuItem = new ToolStripMenuItem(item.Label);
+                menuItem.Click += (s, e) =>
+                {
+                    InsertTextIntoTextBox(txtReplace, item.Token);
+                };
+                menuVarHelper.Items.Add(menuItem);
+            }
         }
 
         public void UpdateMessage(string text)
@@ -136,40 +210,168 @@ namespace SioForgeCAD.Forms
         /// </summary>
         private void ApplyRenameLogic()
         {
-            string searchText = txtSearch.Text;
-            string replaceText = txtReplace.Text;
-            bool useRegex = chkUseRegex.Checked;
-
-            foreach (var item in _items)
+            _bindingSource.RaiseListChangedEvents = false;
+            try
             {
-                string ItemOriginal;
-                if (string.IsNullOrEmpty(searchText))
-                {
-                    continue;
-                }
+                string searchText = txtSearch.Text;
+                string replaceText = txtReplace.Text;
+                bool useRegex = chkUseRegex.Checked;
 
-                try
+                int totalIndex = 1;
+                int includedIndex = 1;
+                int totalCount = _items.Count;
+
+                foreach (var item in _items)
                 {
-                    if (useRegex)
+                    if (string.IsNullOrEmpty(searchText))
                     {
-                        ItemOriginal = Regex.Replace(item.Original, searchText, replaceText);
+                        item.Renamed = item.Original;
+                        continue;
                     }
-                    else
+
+                    try
                     {
-                        // Remplacement simple (insensible à la casse comme Windows)
-                        ItemOriginal = item.Original.Replace(searchText, replaceText);
+                        string pattern = useRegex ? searchText : Regex.Escape(searchText);
+                        RegexOptions options = useRegex ? RegexOptions.None : RegexOptions.IgnoreCase;
+
+                        // Capture des index courants pour la lambda
+                        int currentTotalIdx = totalIndex;
+                        int currentIncIdx = includedIndex;
+
+                        string newItemName = Regex.Replace(item.Original, pattern, match =>
+                        {
+                            // Évite le double remplacement causé par .* ou * en fin de chaîne
+                            if (match.Length == 0 && match.Index == item.Original.Length && item.Original.Length > 0)
+                            {
+                                return string.Empty;
+                            }
+
+                            return ResolveVariables(replaceText, item, match, currentTotalIdx, currentIncIdx, totalCount);
+                        }, options);
+
+                        item.Renamed = _transformationLogic != null
+                            ? _transformationLogic(item.Original, newItemName)
+                            : newItemName;
+                    }
+                    catch
+                    {
+                        // Regex invalide en cours de frappe
+                        item.Renamed = item.Original;
+                    }
+
+                    totalIndex++;
+                    if (item.Include)
+                    {
+                        includedIndex++;
                     }
                 }
-                catch
-                {
-                    // En cas de Regex invalide pendant la saisie, on ne fait rien
-                    ItemOriginal = item.Original;
-                }
-                item.Renamed = _transformationLogic(item.Original, ItemOriginal);
+            }
+            finally
+            {
+                _bindingSource.RaiseListChangedEvents = true;
+                _bindingSource.ResetBindings(false);
             }
         }
 
+        private static string ResolveVariables(string template, RenameItem item, Match match, int index, int includedIndex, int totalCount)
+        {
+            if (string.IsNullOrEmpty(template)) return string.Empty;
+
+            string result = template;
+
+            // 1. Groupes Regex avec modificateur de casse optionnel : {$1}, {$1:upper}, {$2:lower}
+            result = Regex.Replace(result, @"\{\$(\d+)(?::(upper|lower|title))?\}", m =>
+            {
+                if (int.TryParse(m.Groups[1].Value, out int groupIndex) && groupIndex >= 0 && groupIndex < match.Groups.Count)
+                {
+                    string val = match.Groups[groupIndex].Value;
+                    return ApplyCaseModifier(val, m.Groups[2].Value);
+                }
+                return m.Value;
+            }, RegexOptions.IgnoreCase);
+
+            // 2. Nom original avec modificateur de casse : {orig}, {orig:upper}
+            result = Regex.Replace(result, @"\{orig(?::(upper|lower|title))?\}", m =>
+            {
+                return ApplyCaseModifier(item.Original, m.Groups[1].Value);
+            }, RegexOptions.IgnoreCase);
+
+            // 3. Index global : {index} ou {index:000}
+            result = Regex.Replace(result, @"\{index(?::([0#]+))?\}", m =>
+            {
+                string format = m.Groups[1].Success ? m.Groups[1].Value : "D";
+                return index.ToString(format);
+            }, RegexOptions.IgnoreCase);
+
+            // 4. Index des éléments cochés uniquement : {index_inc} ou {index_inc:000}
+            result = Regex.Replace(result, @"\{index_inc(?::([0#]+))?\}", m =>
+            {
+                string format = m.Groups[1].Success ? m.Groups[1].Value : "D";
+                return includedIndex.ToString(format);
+            }, RegexOptions.IgnoreCase);
+
+            // 5. Index alphabétique : {alpha} (minuscule) ou {ALPHA} (majuscule)
+            result = Regex.Replace(result, @"\{(alpha|ALPHA)\}", m =>
+            {
+                string alpha = ToExcelColumn(includedIndex);
+                return m.Groups[1].Value == "ALPHA" ? alpha.ToUpperInvariant() : alpha.ToLowerInvariant();
+            });
+
+            // 6. Date et Heure avec format personnalisé optionnel : {date} ou {date:yyyyMMdd}
+            result = Regex.Replace(result, @"\{date(?::([^}]+))?\}", m =>
+            {
+                string format = m.Groups[1].Success ? m.Groups[1].Value : "yyyy-MM-dd";
+                try { return DateTime.Now.ToString(format); } catch { return m.Value; }
+            }, RegexOptions.IgnoreCase);
+
+            result = Regex.Replace(result, @"\{time(?::([^}]+))?\}", m =>
+            {
+                string format = m.Groups[1].Success ? m.Groups[1].Value : "HH-mm-ss";
+                try { return DateTime.Now.ToString(format); } catch { return m.Value; }
+            }, RegexOptions.IgnoreCase);
+
+            // 7. Identifiant court unique : {guid} (4 caractères) ou {guid:8}
+            result = Regex.Replace(result, @"\{guid(?::(\d+))?\}", m =>
+            {
+                int len = m.Groups[1].Success && int.TryParse(m.Groups[1].Value, out int parsed) ? Math.Min(parsed, 32) : 4;
+                return Guid.NewGuid().ToString("N").Substring(0, len);
+            }, RegexOptions.IgnoreCase);
+
+            // 8. Variables statiques simples
+            result = Regex.Replace(result, @"\{count\}", totalCount.ToString(), RegexOptions.IgnoreCase);
+            result = Regex.Replace(result, @"\{user\}", Environment.UserName, RegexOptions.IgnoreCase);
+
+            return result;
+        }
+
+        private static string ApplyCaseModifier(string input, string modifier)
+        {
+            if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(modifier)) return input;
+
+            switch (modifier.ToLowerInvariant())
+            {
+                case "upper": return input.ToUpperInvariant();
+                case "lower": return input.ToLowerInvariant();
+                case "title": return System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(input.ToLower());
+                default: return input;
+            }
+        }
+
+        private static string ToExcelColumn(int index)
+        {
+            string column = string.Empty;
+            while (index > 0)
+            {
+                int modulo = (index - 1) % 26;
+                column = Convert.ToChar('A' + modulo) + column;
+                index = (index - modulo) / 26;
+            }
+            return column;
+        }
+
         #region Events Grid
+
+
         private void HeaderCheckBox_CheckedChanged(object sender, EventArgs e)
         {
             foreach (var item in _items)
@@ -292,6 +494,24 @@ namespace SioForgeCAD.Forms
         }
 
         #endregion
+        private static void InsertTextIntoTextBox(TextBox textBox, string textToInsert)
+        {
+            int selectionStart = textBox.SelectionStart;
+            textBox.Text = textBox.Text.Remove(selectionStart, textBox.SelectionLength)
+                                       .Insert(selectionStart, textToInsert);
+            textBox.SelectionStart = selectionStart + textToInsert.Length;
+            textBox.SelectionLength = 0;
+            textBox.Focus();
+        }
 
+        private void BtnRegexHelper_Click(object sender, EventArgs e)
+        {
+            menuRegexHelper.Show(btnRegexHelper, new Point(0, btnRegexHelper.Height));
+        }
+
+        private void BtnVarHelper_Click(object sender, EventArgs e)
+        {
+            menuVarHelper.Show(btnVarHelper, new Point(0, btnVarHelper.Height));
+        }
     }
 }
