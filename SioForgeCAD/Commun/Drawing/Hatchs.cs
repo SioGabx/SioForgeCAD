@@ -178,9 +178,9 @@ namespace SioForgeCAD.Commun.Drawing
                 }
 
                 // Utilisation de | (OU binaire) au lieu de &
-                _ = TryAppendLoop(HatchLoopTypes.Default | HatchLoopTypes.Polyline)
-                 || TryAppendLoop(HatchLoopTypes.Outermost | HatchLoopTypes.Polyline)
-                 || TryAppendLoop(HatchLoopTypes.Derived | HatchLoopTypes.Polyline)
+                _ = TryAppendLoop(HatchLoopTypes.Default & HatchLoopTypes.Polyline)
+                 || TryAppendLoop(HatchLoopTypes.Outermost & HatchLoopTypes.Polyline)
+                 || TryAppendLoop(HatchLoopTypes.Derived & HatchLoopTypes.Polyline)
                  || TryAppendLoop(HatchLoopTypes.Default);
             }
 
