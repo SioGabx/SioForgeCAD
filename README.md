@@ -186,6 +186,7 @@ Commandes existantes fichier MD (à completer par les commandes manquantes, prop
 | `HATCHCOPYPROPERTIES` / `COPYHATCHPROPERTIES` | Clone a source hatch and replace the target while preserving its properties, patterns, valid loops, and draw order. Handle unavailable or custom patterns. |
 | `VPGETSCALEINFO` | Quickly inspect the exact scale of any Paper Space viewport => formatted scale ratio (such as 1/500 or 1/200) |
 | `GETOBJECTBYTESIZE` | Display memory footprint (in bytes) of selected objects. |
+| `SETGEOLOCATIONSYSTEM` | Set the geolocation system for the drawing. |
 <br>
 
 | Debug Command | Description |

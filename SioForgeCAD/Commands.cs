@@ -8,14 +8,18 @@ using SioForgeCAD.Commun;
 using SioForgeCAD.Commun.Extensions;
 using SioForgeCAD.Commun.Mist;
 using SioForgeCAD.Commun.Mist.Helpers;
+using SioForgeCAD.Commun.Mist.Helpers.Projections;
 using SioForgeCAD.Forms;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing.Printing;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Windows.Controls;
 using System.Windows.Forms;
 
 [assembly: CommandClass(typeof(SioForgeCAD.Commands))]
@@ -696,8 +700,12 @@ namespace SioForgeCAD
         public static void VPGETSCALEINFO() => Functions.VPGETSCALEINFO.GetViewportScaleInfo();
 
         // Displays the memory size of the selected object.
-        [CommandMethod("DEBUG", "GETOBJECTBYTESIZE", CommandFlags.Redraw)]
+        [CommandMethod("SIOFORGECAD", "GETOBJECTBYTESIZE", CommandFlags.Redraw)]
         public static void GETOBJECTBYTESIZE() => Functions.GETOBJECTBYTESIZE.GetObjectByteSize();
+
+        // Prompts the user to select a coordinate system using an autocomplete-enabled and assigns the resolved projection to the active drawing.
+        [CommandMethod("SIOFORGECAD", "SETGEOLOCATIONSYSTEM", CommandFlags.Redraw)]
+        public static void SETGEOLOCATIONSYSTEM() => Functions.SETGEOLOCATIONSYSTEM.Define();
 
 
 
@@ -726,6 +734,8 @@ namespace SioForgeCAD
         public static void TEST1()
         {
         }
+
+
 
 
         [CommandMethod("DEBUG", "TEST2", CommandFlags.Redraw)]

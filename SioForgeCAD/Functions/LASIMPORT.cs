@@ -2,16 +2,16 @@
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
-
 using SioForgeCAD.Commun;
 using SioForgeCAD.Commun.Drawing;
 using SioForgeCAD.Commun.Extensions;
 using SioForgeCAD.Commun.Mist.Helpers.Projections;
 using SioForgeCAD.Forms;
-
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace SioForgeCAD.Functions
@@ -40,19 +40,6 @@ namespace SioForgeCAD.Functions
                     return;
                 }
             }
-
-            // Les fichiers LAS Lidar IGN/France sont en Lambert 93 (EPSG:2154)
-            const int lasEPSG = 2154;
-
-            int drawingEPSG = GetProjectionOption(ed, lasEPSG);
-            if (drawingEPSG == 0)
-            {
-                return;
-            }
-
-            // Transformation : LAS (source) -> Dessin (target)
-            CoordinateTransform transform = new CoordinateTransform(lasEPSG, drawingEPSG);
-
             using (LasReader las = new LasReader(lasFile))
             {
                 if (las.PointCount == 0)
@@ -60,6 +47,17 @@ namespace SioForgeCAD.Functions
                     Generic.WriteMessage("Le fichier LAS ne contient aucun point.");
                     return;
                 }
+
+                int drawingEPSG = GetProjectionOption(ed, las.DetectedEPSG);
+                if (drawingEPSG == 0)
+                {
+                    return;
+                }
+
+                // Transformation : LAS (source) -> Dessin (target)
+                CoordinateTransform transform = new CoordinateTransform(las.DetectedEPSG ?? drawingEPSG, drawingEPSG);
+
+
 
                 ObjectId bboxId = ShowLASBoundingBox(las, transform);
 
@@ -279,6 +277,10 @@ namespace SioForgeCAD.Functions
             pl.AddVertexAt(3, new Point2d(xmin, ymax), 0, 0, 0);
             pl.Closed = true;
             ObjectId id = pl.AddToDrawing();
+            var Extend = pl.GetExtents();
+            Extend.Expand(1.25);
+            Extend.ZoomExtents();
+
 
             Generic.WriteMessage(
                 $"Emprise LAS :" +
@@ -330,9 +332,22 @@ namespace SioForgeCAD.Functions
             }
         }
 
-        private static int GetProjectionOption(Editor ed, int defaultEPSG)
+        private static int GetProjectionOption(Editor ed, int? defaultEPSG)
         {
-            PromptKeywordOptions opts = new PromptKeywordOptions("\nLes fichiers LAS Lidar en FRANCE sont en Lambert93. Sélectionnez la projection du dessin courant : ");
+            var cs = CoordinateLibrary.FindByEpsg(defaultEPSG ?? 0);
+            string sourceName = cs != null ? $"{cs.Label} (EPSG:{defaultEPSG})" : $"EPSG:{defaultEPSG}";
+            int drawingEPSG = SioForgeCAD.Commun.Mist.Helpers.Projections.DrawingProjection.GetDrawingEPSG(out string drawingCsLabel);
+
+            PromptKeywordOptions opts = new PromptKeywordOptions($"\nProjection du fichier LAS : {sourceName}.\nSélectionnez la projection du dessin courant : ");
+            if (drawingEPSG > 0)
+            {
+                string targetDisplay = !string.IsNullOrEmpty(drawingCsLabel)
+                    ? $"{drawingCsLabel} (EPSG:{drawingEPSG})"
+                    : $"EPSG:{drawingEPSG}";
+
+                Generic.WriteMessage($"\nGéoréférencement détecté dans le dessin : {targetDisplay}");
+                opts.Keywords.Add("Dessin");
+            }
 
             opts.Keywords.Add("Aucune");
             opts.Keywords.Add("Lambert93");
@@ -345,15 +360,26 @@ namespace SioForgeCAD.Functions
             opts.Keywords.Add("CC48");
             opts.Keywords.Add("CC49");
             opts.Keywords.Add("CC50");
-            opts.AllowNone = false;
+
+            if (drawingEPSG > 0)
+            {
+                opts.Keywords.Default = "Dessin";
+                opts.AllowNone = true;
+            }
+            else
+            {
+                opts.AllowNone = false;
+            }
 
             PromptResult res = ed.GetKeywords(opts);
             if (res.Status != PromptStatus.OK) return 0;
 
             switch (res.StringResult)
             {
-                case "Aucune":
-                case "Lambert93": return defaultEPSG;
+                case "Dessin": return drawingEPSG;
+                case "Aucune": return defaultEPSG ?? 0;
+
+                case "Lambert93": return 2154;
                 case "CC42": return 3942;
                 case "CC43": return 3943;
                 case "CC44": return 3944;
@@ -503,6 +529,7 @@ namespace SioForgeCAD.Functions
         {
             private readonly FileStream fs;
             private readonly BinaryReader br;
+            public int? DetectedEPSG { get; private set; }
             private readonly long pointOffset;
             private readonly ushort pointSize;
             private readonly byte pointFormat;
@@ -605,6 +632,26 @@ namespace SioForgeCAD.Functions
                     if (pointFormat == 7 || pointFormat == 8 || pointFormat == 10) rgbOffsetInPoint = 30;
                 }
 
+
+                // Déterminer la taille exacte du Public Header Block selon la version LAS
+                ushort headerSize = 227;
+                if (versionMajor == 1 && versionMinor == 3) headerSize = 235;
+                else if (versionMajor == 1 && versionMinor >= 4) headerSize = 375;
+
+                DetectedEPSG = ReadProjectionFromVLRs(headerSize, vlrCount);
+
+                // Un seul Seek initial vers le début des points
+                fs.Seek(pointOffset, SeekOrigin.Begin);
+
+                Generic.WriteMessage(
+                    $"\nLAS {versionMajor}.{versionMinor} | VLR : {vlrCount}" +
+                    $"\nProjection détectée : {(DetectedEPSG.HasValue ? $"EPSG:{DetectedEPSG.Value}" : "Inconnue (défaut 2154)")}" +
+                    $"\nFormat point : {pointFormat} (Taille : {pointSize} octets)" +
+                    $"\nNombre points : {PointCount:N0}" +
+                    $"\nEmprise : X[{MinX:0.##}..{MaxX:0.##}] Y[{MinY:0.##}..{MaxY:0.##}] Z[{MinZ:0.##}..{MaxZ:0.##}]");
+
+
+
                 // Un seul Seek initial vers le début des points
                 fs.Seek(pointOffset, SeekOrigin.Begin);
 
@@ -654,6 +701,65 @@ namespace SioForgeCAD.Functions
 
                 pointsRemaining--;
                 return true;
+            }
+
+            private int? ReadProjectionFromVLRs(long headerSize, uint vlrCount)
+            {
+                fs.Seek(headerSize, SeekOrigin.Begin);
+
+                for (uint i = 0; i < vlrCount; i++)
+                {
+                    if (fs.Position + 54 > fs.Length) break;
+
+                    br.ReadUInt16(); // Reserved
+                    string userId = Encoding.ASCII.GetString(br.ReadBytes(16)).TrimEnd('\0', ' ');
+                    ushort recordId = br.ReadUInt16();
+                    ushort recordLength = br.ReadUInt16();
+                    br.ReadBytes(32); // Description
+
+                    long nextVlrPosition = fs.Position + recordLength;
+
+                    if (userId.Equals("LASF_Projection", StringComparison.OrdinalIgnoreCase))
+                    {
+                        byte[] payload = br.ReadBytes(recordLength);
+
+                        // Cas 1 : Format WKT (Record ID 2112 - Standard LAS 1.4)
+                        if (recordId == 2112)
+                        {
+                            string wkt = Encoding.UTF8.GetString(payload).TrimEnd('\0');
+                            // Cherche la dernière occurrence de AUTHORITY["EPSG","xxxx"]
+                            var matches = Regex.Matches(wkt, @"AUTHORITY\s*\[\s*""EPSG""\s*,\s*""(\d+)""\s*\]", RegexOptions.IgnoreCase);
+                            if (matches.Count > 0 && int.TryParse(matches[matches.Count - 1].Groups[1].Value, out int epsg))
+                            {
+                                return epsg;
+                            }
+                        }
+                        // Cas 2 : Clés GeoTIFF GeoKeyDirectoryTag (Record ID 34735 - Standard LAS 1.0 à 1.3)
+                        else if (recordId == 34735 && payload.Length >= 8)
+                        {
+                            ushort numberOfKeys = BitConverter.ToUInt16(payload, 6);
+                            for (int k = 0; k < numberOfKeys; k++)
+                            {
+                                int offset = 8 + (k * 8);
+                                if (offset + 8 > payload.Length) break;
+
+                                ushort keyId = BitConverter.ToUInt16(payload, offset);
+                                ushort tiffTagLocation = BitConverter.ToUInt16(payload, offset + 2);
+                                ushort valueOffset = BitConverter.ToUInt16(payload, offset + 6);
+
+                                // KeyID 3072 = ProjectedCSTypeGeoKey (contient directement le code EPSG si tiffTagLocation == 0)
+                                if (keyId == 3072 && tiffTagLocation == 0 && valueOffset > 0 && valueOffset != 32767)
+                                {
+                                    return valueOffset;
+                                }
+                            }
+                        }
+                    }
+
+                    fs.Seek(nextVlrPosition, SeekOrigin.Begin);
+                }
+
+                return null;
             }
 
             public void Dispose()
