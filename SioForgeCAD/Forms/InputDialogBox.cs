@@ -12,15 +12,15 @@ namespace SioForgeCAD.Forms
         {
             InitializeComponent();
             this.Text = Generic.GetExtensionDLLName();
-
-            ConfigureAutoComplete((!(suggestions is null) || !suggestions.Any()), suggestions);
+            ConfigureAutoComplete(suggestions);
         }
 
-        public void ConfigureAutoComplete(bool enable, IEnumerable<string> suggestions = null)
+        public void ConfigureAutoComplete(IEnumerable<string> suggestions = null)
         {
-            if (enable)
+            bool HasSuggestion = !((suggestions is null) || suggestions?.Any() == false);
+            if (HasSuggestion)
             {
-                UserInputBox.AutoCompleteMode = AutoCompleteMode.SuggestAppend; // Ou Suggest
+                UserInputBox.AutoCompleteMode = AutoCompleteMode.Suggest;
                 UserInputBox.AutoCompleteSource = AutoCompleteSource.CustomSource;
 
                 if (suggestions != null)
