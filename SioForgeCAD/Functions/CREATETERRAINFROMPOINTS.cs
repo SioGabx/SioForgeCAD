@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 
 namespace SioForgeCAD.Functions
 {
-    public static class SKETCHUPCREATETERRAINFROMPOINTS
+    public static class CREATETERRAINFROMPOINTS
     {
         public static void GeneratePointsFromAlt()
         {
@@ -102,7 +102,7 @@ namespace SioForgeCAD.Functions
                 // circle has 32 edges
                 if (createdEntities.Count > 0)
                 {
-                    var BlkDefId = BlockReferences.Create(typeof(SKETCHUPCREATETERRAINFROMPOINTS).Name + "_" + DateTime.Now.Ticks, $"Terrain généré à partir de {Generic.GetExtensionDLLName()} pour SketchUp.", createdEntities.ToDBObjectCollection(), Points.Empty, true, BlockScaling.Uniform);
+                    var BlkDefId = BlockReferences.Create(typeof(CREATETERRAINFROMPOINTS).Name + "_" + DateTime.Now.Ticks, $"Terrain généré à partir de {Generic.GetExtensionDLLName()} pour SketchUp.", createdEntities.ToDBObjectCollection(), Points.Empty, true, BlockScaling.Uniform);
 
                     if (!BlkDefId.IsValid) { tr.Commit(); return; }
                     var BlkRef = new BlockReference(Points.Empty.SCG, BlkDefId);

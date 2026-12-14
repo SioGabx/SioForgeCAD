@@ -1,9 +1,13 @@
 ﻿using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.AutoCAD.BoundaryRepresentation;
+using Autodesk.AutoCAD.Colors;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.DatabaseServices.Filters;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
+using Autodesk.AutoCAD.Windows.Data;
+using Autodesk.Windows.Themes;
 using SioForgeCAD.Commun;
 using SioForgeCAD.Commun.Extensions;
 using SioForgeCAD.Commun.Mist;
@@ -587,8 +591,12 @@ namespace SioForgeCAD
         public static void SKETCHUPCREATEREGIONFROMPOLY() => Functions.SKETCHUPCREATEREGIONFROMPOLY.GenerateRegionFromBoundaries();
 
         // Creates terrain from elevation points.
-        [CommandMethod("SIOFORGECAD", "SKETCHUPCREATETERRAINFROMPOINTS", CommandFlags.Redraw)]
-        public static void SKETCHUPCREATETERRAINFROMPOINTS() => Functions.SKETCHUPCREATETERRAINFROMPOINTS.GeneratePointsFromAlt();
+        [CommandMethod("SIOFORGECAD", "CREATETERRAINFROMPOINTS", CommandFlags.Redraw)]
+        public static void CREATETERRAINFROMPOINTS() => Functions.CREATETERRAINFROMPOINTS.GeneratePointsFromAlt();
+
+        // Analyzes a selection of 3D triangular regions representing a topographic terrain surface, then visualizes slope steepness and aspect (downhill flow direction) using color-coded 3D solid hatches and flow arrows.
+        [CommandMethod("SIOFORGECAD", "COLORERTERRAIN", CommandFlags.Redraw)]
+        public static void COLORERTERRAIN() => Functions.COLORERTERRAIN.Execute();
 
         // Creates multiple offsets of the selected objects.
         [CommandMethod("SIOFORGECAD", "OFFSETMULTIPLE", CommandFlags.Redraw)]
@@ -728,6 +736,7 @@ namespace SioForgeCAD
         [CommandMethod("DEBUG", "TEST", CommandFlags.Redraw)]
         public static void TEST()
         {
+        
         }
 
         [CommandMethod("DEBUG", "TEST1", CommandFlags.Redraw)]

@@ -157,7 +157,7 @@ Commandes existantes fichier MD (à completer par les commandes manquantes, prop
 | `SAVEFILEATCLOSE` | Toggle automatic file saving upon closing. |
 | `REMOVEALLPROXIES` | Search and purge all proxy entities from drawing. |
 | `SKETCHUPCREATEREGIONFROMPOLY` | Create closed regions from polylines for SketchUp import. |
-| `SKETCHUPCREATETERRAINFROMPOINTS` | Create 3D terrain mesh from elevation points for SketchUp. |
+| `CREATETERRAINFROMPOINTS` | Create 3D terrain mesh from elevation points compatible with SketchUp. |
 | `OFFSETMULTIPLE` | Create multiple parallel offsets of selected geometry in one operation. |
 | `EXTENDPOLY` | Extend polyline extremities by a specified distance. |
 | `COPYGEOMETRYTOCLIPBOARDFORINDESIGN` | Copy selected vector geometry optimized for pasting into Adobe InDesign. |
