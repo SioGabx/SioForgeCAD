@@ -20,7 +20,7 @@ namespace SioForgeCAD.Functions
             public List<Point3d> Vertices { get; set; }
             public Vector3d Normal { get; set; }
             public double SlopeDeg { get; set; }
-            public double AspectDeg { get; set; }
+            public double SlopePct { get; set; }
         }
 
         public static void Execute()
@@ -76,16 +76,14 @@ namespace SioForgeCAD.Functions
 
                     double slopeRad = Math.Acos(Math.Min(1.0, Math.Max(-1.0, normal.Z)));
                     double slopeDeg = slopeRad * (180.0 / Math.PI);
-
-                    double aspectRad = Math.Atan2(normal.Y, normal.X);
-                    double aspectDeg = (aspectRad * (180.0 / Math.PI) + 360.0) % 360.0;
+                    double slopePct = Math.Tan(slopeRad) * 100.0;
 
                     triangles.Add(new TriangleData
                     {
                         Vertices = pts,
                         Normal = normal,
                         SlopeDeg = slopeDeg,
-                        AspectDeg = aspectDeg
+                        SlopePct = slopePct
                     });
                 }
 
@@ -94,69 +92,61 @@ namespace SioForgeCAD.Functions
                     return;
                 }
 
-                List<double> sortedSlopes = triangles
-                    .Select(t => t.SlopeDeg)
-                    .Where(s => s > 0.1)
+                List<double> sortedSlopesPct = triangles
+                    .Select(t => t.SlopePct)
                     .OrderBy(s => s)
                     .ToList();
 
-                double minSlope = sortedSlopes.Count > 0 ? sortedSlopes.First() : 0.0;
-                double maxSlope = sortedSlopes.Count > 0 ? sortedSlopes.Last() : 1.0;
+                double minPct = sortedSlopesPct.First();
+                double maxPct = sortedSlopesPct.Last();
 
-                double maxSlopeRef = 1.0;
-                if (sortedSlopes.Count > 0)
-                {
-                    int p95Index = (int)Math.Floor((sortedSlopes.Count - 1) * 0.95);
-                    maxSlopeRef = Math.Max(0.5, sortedSlopes[p95Index]);
-                }
-
-                double flatThreshold = maxSlopeRef * 0.02;
+                int p95Index = (int)Math.Floor((sortedSlopesPct.Count - 1) * 0.95);
+                double maxPctRef = Math.Max(0.5, sortedSlopesPct[p95Index]);
 
                 foreach (TriangleData tri in triangles)
                 {
-                    Color rgbColor;
-                    if (tri.SlopeDeg <= flatThreshold)
-                    {
-                        rgbColor = Color.FromRgb(210, 210, 210);
-                    }
-                    else
-                    {
-                        double ratio = Math.Min(1.0, (tri.SlopeDeg - flatThreshold) / (maxSlopeRef - flatThreshold));
-                        double saturation = 0.40 + 0.60 * Math.Sqrt(ratio);
-                        double value = 0.92 - 0.20 * ratio;
+                    // Ratio continu depuis 0 % jusqu'à maxPctRef
+                    double rawRatio = Math.Min(1.0, Math.Max(0.0, tri.SlopePct / maxPctRef));
 
-                        rgbColor = ColorFromHSV(tri.AspectDeg, saturation, value);
-                    }
+                    // Exposant < 1 pour amplifier visuellement l'écart entre 0 % et 4 %
+                    double ratio = Math.Pow(rawRatio, 0.45);
+
+                    // Dégradé continu Cyan (180°) -> Vert (120°) -> Jaune (60°) -> Rouge (0°)
+                    double hue = 180.0 * (1.0 - ratio);
+                    Color rgbColor = ColorFromHSV(hue, 0.85, 0.92);
 
                     CreateSolidTriangleHatch(tri.Vertices, tri.Normal, rgbColor);
 
-                    if (tri.SlopeDeg > flatThreshold)
+                    Point3d centroid = new Point3d(
+                        (tri.Vertices[0].X + tri.Vertices[1].X + tri.Vertices[2].X) / 3.0,
+                        (tri.Vertices[0].Y + tri.Vertices[1].Y + tri.Vertices[2].Y) / 3.0,
+                        (tri.Vertices[0].Z + tri.Vertices[1].Z + tri.Vertices[2].Z) / 3.0
+                    );
+
+                    double e1 = (tri.Vertices[1] - tri.Vertices[0]).Length;
+                    double e2 = (tri.Vertices[2] - tri.Vertices[0]).Length;
+                    double e3 = (tri.Vertices[2] - tri.Vertices[1]).Length;
+                    double arrowLen = Math.Min(e1, Math.Min(e2, e3)) * 0.30;
+
+                    Vector3d down = new Vector3d(0, 0, -1);
+                    Vector3d slopeVec = down - down.DotProduct(tri.Normal) * tri.Normal;
+
+                    // Si le triangle est strictement plat (0.0 %), on prend le plan XY pour orienter le texte horizontalement
+                    Vector3d slopeDir = slopeVec.Length > 1e-6
+                        ? slopeVec.GetNormal()
+                        : Vector3d.XAxis;
+
+                    if (slopeVec.Length > 1e-6)
                     {
-                        Point3d centroid = new Point3d(
-                            (tri.Vertices[0].X + tri.Vertices[1].X + tri.Vertices[2].X) / 3.0,
-                            (tri.Vertices[0].Y + tri.Vertices[1].Y + tri.Vertices[2].Y) / 3.0,
-                            (tri.Vertices[0].Z + tri.Vertices[1].Z + tri.Vertices[2].Z) / 3.0
-                        );
-
-                        Vector3d down = new Vector3d(0, 0, -1);
-                        Vector3d slopeDir = (down - down.DotProduct(tri.Normal) * tri.Normal).GetNormal();
-
-                        double e1 = (tri.Vertices[1] - tri.Vertices[0]).Length;
-                        double e2 = (tri.Vertices[2] - tri.Vertices[0]).Length;
-                        double e3 = (tri.Vertices[2] - tri.Vertices[1]).Length;
-                        double arrowLen = Math.Min(e1, Math.Min(e2, e3)) * 0.30;
-
                         DrawSlopeArrow(centroid, slopeDir, tri.Normal, arrowLen);
-
-                        double slopePct = Math.Tan(tri.SlopeDeg * Math.PI / 180.0) * 100.0;
-                        DrawSlopeText(centroid, slopeDir, tri.Normal, arrowLen, slopePct);
                     }
+
+                    DrawSlopeText(centroid, slopeDir, tri.Normal, arrowLen, tri.SlopePct);
                 }
 
                 tr.Commit();
 
-                double maxPct = Math.Tan(maxSlopeRef * Math.PI / 180.0) * 100.0;
-                ed.WriteMessage($"\n{triangles.Count} triangles traités. Pente min: {minSlope:F1}° | Pente max: {maxSlope:F1}° | Référence pleine couleur (P95): {maxSlopeRef:F1}° ({maxPct:F1}%).");
+                ed.WriteMessage($"\n{triangles.Count} triangles traités. Pente min: {minPct:F1}% | Pente max: {maxPct:F1}% | Référence pleine couleur (P95): {maxPctRef:F1}%.");
             }
         }
 
@@ -224,16 +214,13 @@ namespace SioForgeCAD.Functions
                 return;
             }
 
-            // Décalage latéral pour placer le texte à côté de la flèche sans la recouvrir
             Vector3d side = dir.CrossProduct(normal).GetNormal();
             Point3d posWcs = center + normal * 0.003 + side * (textHeight * 0.9);
 
-            // Conversion de la direction de pente dans le repère ECS de la normale
             Matrix3d wcsToEcs = Matrix3d.WorldToPlane(normal);
             Vector3d dirEcs = dir.TransformBy(wcsToEcs);
             double rotation = Math.Atan2(dirEcs.Y, dirEcs.X);
 
-            // Garde le texte lisible à l'endroit (évite le texte renversé entre 90° et 270°)
             if (rotation > Math.PI * 0.5 || rotation <= -Math.PI * 0.5)
             {
                 rotation += Math.PI;
