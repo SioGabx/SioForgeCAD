@@ -38,6 +38,16 @@ namespace SioForgeCAD.Functions
 
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
+                // Vérifie si l'espace courant est une définition de bloc (et non ModelSpace ou un Layout)
+                // BLOCKEDITOR == 1 lorsque l'éditeur de blocs (BEDIT) est actif
+                short blockEditor = Convert.ToInt16(Application.GetSystemVariable("BLOCKEDITOR"));
+                string refEditName = Application.GetSystemVariable("REFEDITNAME") as string;
+
+                BlockTableRecord currentSpace = tr.GetObject(db.CurrentSpaceId, OpenMode.ForRead) as BlockTableRecord;
+                bool isBlockSpace = blockEditor == 1
+                                    || !string.IsNullOrEmpty(refEditName)
+                                    || (currentSpace != null && !currentSpace.IsLayout);
+
                 List<TriangleData> triangles = new List<TriangleData>();
 
                 foreach (var selObj in selRes.Value.GetObjectIds())
@@ -115,7 +125,7 @@ namespace SioForgeCAD.Functions
                     double hue = 180.0 * (1.0 - ratio);
                     Color rgbColor = ColorFromHSV(hue, 0.85, 0.92);
 
-                    CreateSolidTriangleHatch(tri.Vertices, tri.Normal, rgbColor);
+                    CreateSolidTriangleHatch(tri.Vertices, tri.Normal, rgbColor, isBlockSpace);
 
                     Point3d centroid = new Point3d(
                         (tri.Vertices[0].X + tri.Vertices[1].X + tri.Vertices[2].X) / 3.0,
@@ -138,10 +148,10 @@ namespace SioForgeCAD.Functions
 
                     if (slopeVec.Length > 1e-6)
                     {
-                        DrawSlopeArrow(centroid, slopeDir, tri.Normal, arrowLen);
+                        DrawSlopeArrow(centroid, slopeDir, tri.Normal, arrowLen, isBlockSpace);
                     }
 
-                    DrawSlopeText(centroid, slopeDir, tri.Normal, arrowLen, tri.SlopePct);
+                    DrawSlopeText(centroid, slopeDir, tri.Normal, arrowLen, tri.SlopePct, isBlockSpace);
                 }
 
                 tr.Commit();
@@ -150,7 +160,7 @@ namespace SioForgeCAD.Functions
             }
         }
 
-        private static void CreateSolidTriangleHatch(List<Point3d> pts, Vector3d normal, Color color)
+        private static void CreateSolidTriangleHatch(List<Point3d> pts, Vector3d normal, Color color, bool isBlockSpace)
         {
             Matrix3d wcsToEcs = Matrix3d.WorldToPlane(normal);
 
@@ -177,6 +187,10 @@ namespace SioForgeCAD.Functions
             hatch.AddToDrawingCurrentTransaction();
             hatch.SetDatabaseDefaults();
             hatch.Color = color;
+            if (isBlockSpace)
+            {
+                hatch.Transparency = new Transparency(TransparencyMethod.ByBlock);
+            }
             hatch.Normal = normal;
             hatch.Elevation = elevation;
             hatch.SetHatchPattern(HatchPatternType.PreDefined, "SOLID");
@@ -185,7 +199,7 @@ namespace SioForgeCAD.Functions
             hatch.EvaluateHatch(true);
         }
 
-        private static void DrawSlopeArrow(Point3d center, Vector3d dir, Vector3d normal, double length)
+        private static void DrawSlopeArrow(Point3d center, Vector3d dir, Vector3d normal, double length, bool isBlockSpace)
         {
             Point3d c = center + normal * 0.002;
 
@@ -201,12 +215,20 @@ namespace SioForgeCAD.Functions
             Line shaft = new Line(pStart, pEnd);
             Line wingL = new Line(pEnd, pLeft);
             Line wingR = new Line(pEnd, pRight);
+
+            if (isBlockSpace)
+            {
+                shaft.Color = Color.FromColorIndex(ColorMethod.ByBlock, 0);
+                wingL.Color = Color.FromColorIndex(ColorMethod.ByBlock, 0);
+                wingR.Color = Color.FromColorIndex(ColorMethod.ByBlock, 0);
+            }
+
             shaft.AddToDrawingCurrentTransaction();
             wingL.AddToDrawingCurrentTransaction();
             wingR.AddToDrawingCurrentTransaction();
         }
 
-        private static void DrawSlopeText(Point3d center, Vector3d dir, Vector3d normal, double arrowLen, double slopePct)
+        private static void DrawSlopeText(Point3d center, Vector3d dir, Vector3d normal, double arrowLen, double slopePct, bool isBlockSpace)
         {
             double textHeight = arrowLen * 0.25;
             if (textHeight < 1e-4)
@@ -228,6 +250,10 @@ namespace SioForgeCAD.Functions
 
             DBText txt = new DBText();
             txt.SetDatabaseDefaults();
+            if (isBlockSpace)
+            {
+                txt.Color = Color.FromColorIndex(ColorMethod.ByBlock, 0);
+            }
             txt.Normal = normal;
             txt.Height = textHeight;
             txt.Rotation = rotation;
