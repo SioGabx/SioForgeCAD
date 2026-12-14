@@ -30,7 +30,7 @@ namespace SioForgeCAD.Functions
             Editor ed = Generic.GetEditor();
 
             TypedValue[] filter = { new TypedValue((int)DxfCode.Start, "REGION") };
-            var selRes = ed.GetSelectionRedraw(selectionFilter:new SelectionFilter(filter));
+            var selRes = ed.GetSelectionRedraw(selectionFilter: new SelectionFilter(filter));
             if (selRes.Status != PromptStatus.OK)
             {
                 return;
@@ -94,7 +94,6 @@ namespace SioForgeCAD.Functions
                     return;
                 }
 
-                // On trie les pentes non nulles et on prend le 95e percentile pour ignorer les artefacts verticaux
                 List<double> sortedSlopes = triangles
                     .Select(t => t.SlopeDeg)
                     .Where(s => s > 0.1)
@@ -111,7 +110,6 @@ namespace SioForgeCAD.Functions
                     maxSlopeRef = Math.Max(0.5, sortedSlopes[p95Index]);
                 }
 
-                // Seuil de platitude adaptatif (2% de la pente de référence du projet)
                 double flatThreshold = maxSlopeRef * 0.02;
 
                 foreach (TriangleData tri in triangles)
@@ -123,10 +121,7 @@ namespace SioForgeCAD.Functions
                     }
                     else
                     {
-                        // Normalisation automatique entre 0 et 1 selon l'échelle du projet
                         double ratio = Math.Min(1.0, (tri.SlopeDeg - flatThreshold) / (maxSlopeRef - flatThreshold));
-
-                        // Plancher de saturation à 0.40 + courbe racine carrée pour des couleurs franches
                         double saturation = 0.40 + 0.60 * Math.Sqrt(ratio);
                         double value = 0.92 - 0.20 * ratio;
 
@@ -152,6 +147,9 @@ namespace SioForgeCAD.Functions
                         double arrowLen = Math.Min(e1, Math.Min(e2, e3)) * 0.30;
 
                         DrawSlopeArrow(centroid, slopeDir, tri.Normal, arrowLen);
+
+                        double slopePct = Math.Tan(tri.SlopeDeg * Math.PI / 180.0) * 100.0;
+                        DrawSlopeText(centroid, slopeDir, tri.Normal, arrowLen, slopePct);
                     }
                 }
 
@@ -162,7 +160,7 @@ namespace SioForgeCAD.Functions
             }
         }
 
-        private static void CreateSolidTriangleHatch( List<Point3d> pts, Vector3d normal, Color color)
+        private static void CreateSolidTriangleHatch(List<Point3d> pts, Vector3d normal, Color color)
         {
             Matrix3d wcsToEcs = Matrix3d.WorldToPlane(normal);
 
@@ -218,6 +216,42 @@ namespace SioForgeCAD.Functions
             wingR.AddToDrawingCurrentTransaction();
         }
 
+        private static void DrawSlopeText(Point3d center, Vector3d dir, Vector3d normal, double arrowLen, double slopePct)
+        {
+            double textHeight = arrowLen * 0.25;
+            if (textHeight < 1e-4)
+            {
+                return;
+            }
+
+            // Décalage latéral pour placer le texte à côté de la flèche sans la recouvrir
+            Vector3d side = dir.CrossProduct(normal).GetNormal();
+            Point3d posWcs = center + normal * 0.003 + side * (textHeight * 0.9);
+
+            // Conversion de la direction de pente dans le repère ECS de la normale
+            Matrix3d wcsToEcs = Matrix3d.WorldToPlane(normal);
+            Vector3d dirEcs = dir.TransformBy(wcsToEcs);
+            double rotation = Math.Atan2(dirEcs.Y, dirEcs.X);
+
+            // Garde le texte lisible à l'endroit (évite le texte renversé entre 90° et 270°)
+            if (rotation > Math.PI * 0.5 || rotation <= -Math.PI * 0.5)
+            {
+                rotation += Math.PI;
+            }
+
+            DBText txt = new DBText();
+            txt.SetDatabaseDefaults();
+            txt.Normal = normal;
+            txt.Height = textHeight;
+            txt.Rotation = rotation;
+            txt.TextString = $"{slopePct:F1}%";
+            txt.HorizontalMode = TextHorizontalMode.TextCenter;
+            txt.VerticalMode = TextVerticalMode.TextVerticalMid;
+            txt.AlignmentPoint = posWcs;
+            txt.AdjustAlignment(Generic.GetDatabase());
+            txt.AddToDrawingCurrentTransaction();
+        }
+
         private static List<Point3d> GetRegionVertices(Region region)
         {
             List<Point3d> vertices = new List<Point3d>();
@@ -252,6 +286,5 @@ namespace SioForgeCAD.Functions
                 default: return Color.FromRgb(v, p, q);
             }
         }
-
     }
 }
