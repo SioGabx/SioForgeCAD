@@ -63,19 +63,26 @@ namespace SioForgeCAD.Functions
                             // Vérification : la polyligne doit être fermée et avoir une aire non nulle
                             if (poly != null && poly.Closed && poly.Area > 0)
                             {
-                                Hatch hatch = new Hatch();
-                                currentSpace.AppendEntity(hatch);
-                                tr.AddNewlyCreatedDBObject(hatch, true);
-                                hatch.SetDatabaseDefaults();
-                                hatch.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256); // Couleur DuCalque
-                                hatch.SetHatchPattern(HatchPatternType.PreDefined, "SOLID");
-                                hatch.Associative = true;
+                                try
+                                {
+                                    Hatch hatch = new Hatch();
+                                    currentSpace.AppendEntity(hatch);
+                                    tr.AddNewlyCreatedDBObject(hatch, true);
+                                    hatch.SetDatabaseDefaults();
+                                    hatch.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256); // Couleur DuCalque
+                                    hatch.SetHatchPattern(HatchPatternType.PreDefined, "SOLID");
+                                    hatch.Associative = true;
 
-                                ObjectIdCollection loopIds = new ObjectIdCollection { poly.ObjectId };
-                                hatch.AppendLoop(HatchLoopTypes.Outermost, loopIds);
-                                hatch.EvaluateHatch(true);
+                                    ObjectIdCollection loopIds = new ObjectIdCollection { poly.ObjectId };
+                                    hatch.AppendLoop(HatchLoopTypes.Outermost, loopIds);
+                                    hatch.EvaluateHatch(true);
 
-                                hatchedCount++;
+                                    hatchedCount++;
+                                }
+                                catch (Exception ex)
+                                {
+                                    Generic.WriteMessage($"Erreur lors du hachurage de la polyligne {poly.ObjectId}: {ex.Message}");
+                                }
                             }
                         }
 
