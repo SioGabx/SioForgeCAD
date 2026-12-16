@@ -91,6 +91,8 @@ namespace SioForgeCAD.Functions
             //Generic.SetSystemVariable("DYNMODE", 0); //Turns Dynamic Input features on and off. : 0=All Dynamic Input features, including dynamic prompts, off 
             Generic.SetSystemVariable("DYNMODE", 3); //Turns Dynamic Input features on and off. 3 = Both pointer input and dimensional input on https://help.autodesk.com/view/ACD/2025/ENU/?guid=GUID-1ED138FF-2679-45C4-9C2C-332A821C9D12
 
+            Generic.SetSystemVariable("DIMASSOC", 1); // Controls the associativity of dimension objects and whether dimensions are exploded. 0 (Exploded) / 1 (Non-associative) / 2 (Associative)
+
             Generic.SetSystemVariable("EPDFSHX", 0);
             Generic.SetSystemVariable("PDFSHX", 0); //
         }
